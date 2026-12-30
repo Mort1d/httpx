@@ -1,0 +1,68 @@
+name: lab
+on:
+  push:
+    branches: ['lab/**']
+permissions:
+  contents: read
+env:
+  BASE: e543cc5
+jobs:
+  full:
+    name: full (${{ matrix.code }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fix, dev]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - if: matrix.code == 'dev'
+        run: bash lab/to-dev.sh
+      - run: git diff --stat "$(git rev-parse $BASE)" -- runner common cmd
+      - run: go build -o httpx-bin ./cmd/httpx
+      - name: compile the tests while the network is up
+        run: go test -run '^$' ./... > /dev/null
+      - name: steps from the report, loopback only
+        run: sudo env "PATH=$PATH" unshare -n bash -c 'ip link set lo up; ip -br addr; python3 lab/repro.py ./httpx-bin'
+      - name: full test run, loopback only
+        run: sudo env "PATH=$PATH" "HOME=$HOME" unshare -n bash -c "ip link set lo up; exec setpriv --reuid=$(id -u) --regid=$(id -g) --init-groups bash lab/full.sh"
+      - if: always()
+        run: python3 lab/summary.py full.json
+      - if: matrix.code == 'fix'
+        run: go vet ./runner && go build -race -o /dev/null ./cmd/httpx
+      - if: matrix.code == 'fix'
+        run: go test -race -count=3 -run 'TestSchemeFallbackKeepsTargetPath|TestWithPort' ./runner
+  targeted:
+    name: new tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -v -run "TestSchemeFallbackKeepsTargetPath|TestWithPort" ./runner
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+          args: --timeout 15m --new-from-rev=e543cc5
