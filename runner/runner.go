@@ -2727,15 +2727,13 @@ retry:
 				protocol = httpx.HTTP
 				// if port is 443 (default HTTPS), switch to 80 (default HTTP)
 				if URL.Port() == "443" {
-					URL.UpdatePort("80")
-					target.Host = net.JoinHostPort(URL.Hostname(), "80")
+					target.Host = withPort(target.Host, URL, "80")
 				}
 			} else {
 				protocol = httpx.HTTPS
 				// if port is 80 (default HTTP), switch to 443 (default HTTPS)
 				if URL.Port() == "80" {
-					URL.UpdatePort("443")
-					target.Host = net.JoinHostPort(URL.Hostname(), "443")
+					target.Host = withPort(target.Host, URL, "443")
 				}
 			}
 			retried = true
@@ -3961,6 +3959,15 @@ func (r *Runner) parseURL(url string) (*urlutil.URL, error) {
 		gologger.Debug().Msgf("failed to parse url %v got %v in unsafe:%v", url, err, r.options.Unsafe)
 	}
 	return urlx, err
+}
+
+// withPort returns target, which parsed was parsed from, with its port changed
+// to port. Only the host is edited in the text: rendering the parsed URL would
+// decode escapes of the path, which -unsafe then fails to parse again.
+func withPort(target string, parsed *urlutil.URL, port string) string {
+	oldHost := parsed.Host
+	parsed.UpdatePort(port)
+	return strings.Replace(target, oldHost, parsed.Host, 1)
 }
 
 func getDNSData(hp *httpx.HTTPX, hostname string) (ips, cnames, resolvers []string, err error) {
