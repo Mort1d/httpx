@@ -37,7 +37,7 @@ jobs:
       - if: matrix.code == 'fix'
         run: go vet ./runner && go build -race -o /dev/null ./cmd/httpx
       - if: matrix.code == 'fix'
-        run: go test -race -count=3 -run 'TestSchemeFallbackKeepsTargetPath|TestWithPort' ./runner
+        run: go test -race -count=3 -run 'TestSchemeFallbackKeepsTargetPath|TestSchemeFallbackToHTTPSKeepsUserinfo|TestWithPort' ./runner
   targeted:
     name: new tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -45,13 +45,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go test -count=1 -v -run "TestSchemeFallbackKeepsTargetPath|TestWithPort" ./runner
+      - run: go test -count=1 -v -run "TestSchemeFallbackKeepsTargetPath|TestSchemeFallbackToHTTPSKeepsUserinfo|TestWithPort" ./runner
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 20

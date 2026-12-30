@@ -92,6 +92,50 @@ func TestSchemeFallbackKeepsTargetPath(t *testing.T) {
 	}
 }
 
+// The switch from port 80 to 443 keeps the target too. Neither attempt gets an
+// answer here, so the URL of the failed result shows what the retry asked for.
+func TestSchemeFallbackToHTTPSKeepsUserinfo(t *testing.T) {
+	var mu sync.Mutex
+	var connects []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			panic(http.ErrAbortHandler)
+		}
+		mu.Lock()
+		connects = append(connects, r.RequestURI)
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+
+	var results []Result
+	options := &Options{
+		Methods:         http.MethodGet,
+		InputTargetHost: goflags.StringSlice{"user@127.0.0.1:80"},
+		Proxy:           proxy.URL,
+		Probe:           true,
+		DisableStdout:   true,
+		Threads:         1,
+		RateLimit:       10,
+		Timeout:         5,
+		Delay:           -1,
+		OnResult:        func(r Result) { results = append(results, r) },
+	}
+	require.NoError(t, options.ValidateOptions())
+
+	r, err := New(options)
+	require.NoError(t, err)
+	r.RunEnumeration()
+	r.Close()
+
+	require.Len(t, results, 1)
+	require.True(t, results[0].Failed)
+	require.Equal(t, "https://user@127.0.0.1:443", results[0].URL)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Contains(t, connects, "127.0.0.1:443")
+}
+
 // The port changes in either direction and the rest of the target stays as it
 // was written, escapes included.
 func TestWithPort(t *testing.T) {
@@ -109,14 +153,16 @@ func TestWithPort(t *testing.T) {
 		{target: "example.com:443/?next=example.com:443", port: "80", want: "example.com:80/?next=example.com:443"},
 		{target: "example.com:443/a%00b%2Fc%20d", port: "80", want: "example.com:80/a%00b%2Fc%20d"},
 		{target: "example.com:443/100%", port: "80", want: "example.com:80/100%"},
+		{target: "example.com:443?next=http://example.com:443/", port: "80", want: "example.com:80?next=http://example.com:443/"},
+		{target: "example.com:443//admin", port: "80", want: "example.com:80//admin"},
+		{target: "//example.com:443/admin", port: "80", want: "//example.com:80/admin"},
+		{target: "example.com:443@example.com:443/admin", port: "80", want: "example.com:443@example.com:80/admin"},
+		{target: "%D1%81%D0%B0%D0%B9%D1%82.example:443/admin", port: "80", want: "%D1%81%D0%B0%D0%B9%D1%82.example:80/admin"},
 	}
 
-	r := &Runner{options: &Options{Unsafe: true}}
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
-			parsed, err := r.parseURL(tt.target)
-			require.NoError(t, err)
-			require.Equal(t, tt.want, withPort(tt.target, parsed, tt.port))
+			require.Equal(t, tt.want, withPort(tt.target, tt.port))
 		})
 	}
 }

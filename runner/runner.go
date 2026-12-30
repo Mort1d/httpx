@@ -2727,13 +2727,13 @@ retry:
 				protocol = httpx.HTTP
 				// if port is 443 (default HTTPS), switch to 80 (default HTTP)
 				if URL.Port() == "443" {
-					target.Host = withPort(target.Host, URL, "80")
+					target.Host = withPort(target.Host, "80")
 				}
 			} else {
 				protocol = httpx.HTTPS
 				// if port is 80 (default HTTP), switch to 443 (default HTTPS)
 				if URL.Port() == "80" {
-					target.Host = withPort(target.Host, URL, "443")
+					target.Host = withPort(target.Host, "443")
 				}
 			}
 			retried = true
@@ -3961,13 +3961,24 @@ func (r *Runner) parseURL(url string) (*urlutil.URL, error) {
 	return urlx, err
 }
 
-// withPort returns target, which parsed was parsed from, with its port changed
-// to port. Only the host is edited in the text: rendering the parsed URL would
-// decode escapes of the path, which -unsafe then fails to parse again.
-func withPort(target string, parsed *urlutil.URL, port string) string {
-	oldHost := parsed.Host
-	parsed.UpdatePort(port)
-	return strings.Replace(target, oldHost, parsed.Host, 1)
+// withPort returns target, which names a port, with that port changed to port.
+// The text is edited instead of rendering the parsed URL, which would decode
+// escapes of the path that -unsafe then fails to parse again.
+func withPort(target, port string) string {
+	start := 0
+	// "//" starts the host after a scheme, but can also be part of the path or query
+	if i := strings.Index(target, "//"); i == 0 || i > 0 && target[i-1] == ':' && !strings.ContainsAny(target[:i], "/?#") {
+		start = i + len("//")
+	}
+	end := len(target)
+	if i := strings.IndexAny(target[start:], "/?#"); i >= 0 {
+		end = start + i
+	}
+	colon := strings.LastIndexByte(target[start:end], ':')
+	if colon < 0 {
+		return target
+	}
+	return target[:start+colon+1] + port + target[end:]
 }
 
 func getDNSData(hp *httpx.HTTPX, hostname string) (ips, cnames, resolvers []string, err error) {
